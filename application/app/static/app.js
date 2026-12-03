@@ -310,7 +310,24 @@ function showJob(j){
  const index=({pending:0,running:0,preparing:0,generating:1,validating:2,saving:3,done:4})[j.status]??1;
  const stages=['Материал принят','Темы и задания','Проверка курса','Сохранение черновика'];
  const heading=failed?'Подготовка остановилась':j.status==='done'?'Черновик готов к проверке':j.status==='validating'?'Проверяем готовый курс':j.status==='saving'?'Сохраняем черновик':index===0?'Принимаем материал':'Готовим ваш курс';
- container.innerHTML=`<section class="generation-panel ${failed?'generation-error':''}" aria-label="Подготовка курса"><div class="generation-header"><span class="generation-symbol">${busy?'<i class="spinner"></i>':icon(failed?'info':'check')}</span><div class="grow"><div class="eyebrow">${busy?'СОБИРАЕМ ВАШ КУРС':failed?'НУЖНО ВАШЕ ВНИМАНИЕ':'МОЖНО ОТКРЫВАТЬ РЕДАКТОР'}</div><h2>${heading}</h2></div><span id="job-elapsed" class="generation-time"></span></div><p class="generation-message" role="status">${esc(j.message)}</p><ol class="generation-stages">${stages.map((label,i)=>`<li class="${index>i?'is-done':index===i&&!failed?'is-current':''}" ${index===i?'aria-current="step"':''}><span>${index>i?icon('check'):String(i+1).padStart(2,'0')}</span><strong>${label}</strong></li>`).join('')}</ol><div class="generation-count"><span>Обработано и проверено частей: <strong>${j.done} из ${j.total}</strong></span><span>${j.status==='done'?'Готово':j.done===0?'Ожидаем первый ответ':'Прогресс по исходному материалу'}</span></div><progress class="generation-progress" value="${j.done}" max="${j.total}" aria-label="Обработанные части материала"></progress>${busy?'<p id="job-wait-hint" class="generation-hint"></p>':failed?'<p class="generation-hint">Материалы сохранены. Можно повторить подготовку или продолжить в ручном редакторе.</p>':''}</section>`;
+ if(!container.firstElementChild)container.innerHTML=`<section class="generation-panel ${failed?'generation-error':''}" aria-label="Подготовка курса"><div class="generation-header"><span class="generation-symbol">${busy?'<i class="spinner"></i>':icon(failed?'info':'check')}</span><div class="grow"><div class="eyebrow">${busy?'СОБИРАЕМ ВАШ КУРС':failed?'НУЖНО ВАШЕ ВНИМАНИЕ':'МОЖНО ОТКРЫВАТЬ РЕДАКТОР'}</div><h2>${heading}</h2></div><span id="job-elapsed" class="generation-time"></span></div><p class="generation-message" role="status">${esc(j.message)}</p><ol class="generation-stages">${stages.map((label,i)=>`<li class="${index>i?'is-done':index===i&&!failed?'is-current':''}" ${index===i?'aria-current="step"':''}><span>${index>i?icon('check'):String(i+1).padStart(2,'0')}</span><strong>${label}</strong></li>`).join('')}</ol><div class="generation-count"><span>Обработано и проверено частей: <strong>${j.done} из ${j.total}</strong></span><span>${j.status==='done'?'Готово':j.done===0?'Ожидаем первый ответ':'Прогресс по исходному материалу'}</span></div><progress class="generation-progress" value="${j.done}" max="${j.total}" aria-label="Обработанные части материала"></progress><p id="job-wait-hint" class="generation-hint"></p></section>`;
+ const panel=$('.generation-panel',container);
+ panel.classList.toggle('generation-error',failed);
+ const symbol=$('.generation-symbol',panel),symbolState=busy?'busy':failed?'error':'done';
+ if(symbol.dataset.state!==symbolState){symbol.innerHTML=busy?'<i class="spinner"></i>':icon(failed?'info':'check');symbol.dataset.state=symbolState;}
+ function text(selector,value){const el=$(selector,panel);if(el.textContent!==value)el.textContent=value;}
+ text('.eyebrow',busy?'СОБИРАЕМ ВАШ КУРС':failed?'НУЖНО ВАШЕ ВНИМАНИЕ':'МОЖНО ОТКРЫВАТЬ РЕДАКТОР');
+ text('h2',heading);text('.generation-message',j.message);
+ $$('.generation-stages li',panel).forEach((li,i)=>{
+  const state=index>i?'is-done':index===i&&!failed?'is-current':'';
+  li.className=state;if(index===i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current');
+  const marker=$('span',li),done=index>i;
+  if(marker.dataset.done!==String(done)){marker.innerHTML=done?icon('check'):String(i+1).padStart(2,'0');marker.dataset.done=String(done);}
+ });
+ text('.generation-count strong',j.done+' из '+j.total);
+ text('.generation-count>span:last-child',j.status==='done'?'Готово':j.done===0?'Ожидаем первый ответ':'Прогресс по исходному материалу');
+ const progress=$('.generation-progress',panel);progress.max=j.total;progress.value=j.done;
+ if(!busy)text('#job-wait-hint',failed?'Материалы сохранены. Можно повторить подготовку или продолжить в ручном редакторе.':'Черновик сохранён. Проверьте содержание перед публикацией.');
  setGenerationBusy(busy);updateJobClock();
  if(busy&&!jobClock)jobClock=setInterval(updateJobClock,1000);
  if(!busy){clearInterval(jobClock);jobClock=null;}

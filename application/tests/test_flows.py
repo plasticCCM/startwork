@@ -348,6 +348,53 @@ def test_model_quote_validation(monkeypatch):
     with pytest.raises(ValueError,match='Цитата'):
         content.generate_chunk('Подлинная инструкция без такой цитаты.')
 
+@pytest.mark.parametrize('failure',['indices','json','quote','length'])
+def test_generation_repairs_invalid_response_before_accepting(monkeypatch,failure):
+    import json
+    import app.content as content
+    monkeypatch.setattr(content,'provider_settings',lambda:{'DEEPSEEK_API_KEY':'test-key-only','DEEPSEEK_URL':'https://api.chatanywhere.org/v1/chat/completions','DEEPSEEK_MODEL':'test-model','provider':'ChatAnywhere'})
+    valid=copy.deepcopy(CONTENT);valid['lessons'][0]['source_quote']='Создайте заявку.'
+    invalid=copy.deepcopy(valid)
+    if failure=='indices':invalid['lessons'][0]['exercises'][0]['answers']=[99]
+    if failure=='quote':invalid['lessons'][0]['source_quote']='Выдуманная цитата'
+    calls=[]
+    class FakeClient:
+        def __init__(self,**kw):pass
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def post(self,*args,**kwargs):
+            calls.append(copy.deepcopy(kwargs['json']))
+            first=len(calls)==1
+            raw='{"lessons":[' if first and failure in ('json','length') else json.dumps(invalid if first else valid)
+            reason='length' if first and failure=='length' else 'stop'
+            return type('Response',(),{'status_code':200,'json':lambda self:{'choices':[{'finish_reason':reason,'message':{'content':raw}}]}})()
+    monkeypatch.setattr(content.httpx,'Client',FakeClient)
+    stages=[]
+    result=content.generate_chunk('Создайте заявку. Дождитесь согласования руководителя.',stages.append)
+    assert result==valid and len(calls)==2
+    assert len(calls[1]['messages'])==4
+    repair=calls[1]['messages'][-1]['content']
+    assert 'Исправь предыдущий JSON целиком' in repair
+    assert ('lessons.0.exercises.0' in repair) if failure=='indices' else True
+    assert any('Попытка 2 из 3' in stage for stage in stages)
+
+def test_generation_stops_after_bounded_repairs(monkeypatch):
+    import json
+    import app.content as content
+    monkeypatch.setattr(content,'provider_settings',lambda:{'DEEPSEEK_API_KEY':'test-key-only','DEEPSEEK_URL':'https://api.chatanywhere.org/v1/chat/completions','DEEPSEEK_MODEL':'test-model','provider':'ChatAnywhere'})
+    calls=[]
+    class FakeClient:
+        def __init__(self,**kw):pass
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def post(self,*args,**kwargs):
+            calls.append(1)
+            return type('Response',(),{'status_code':200,'json':lambda self:{'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'lessons':[]})}}]}})()
+    monkeypatch.setattr(content.httpx,'Client',FakeClient)
+    with pytest.raises(ValueError,match='трёх попыток'):
+        content.generate_chunk('Создайте заявку. Дождитесь согласования руководителя.')
+    assert len(calls)==3
+
 @pytest.mark.parametrize('model',['deepseek-chat','gpt-4o-mini','deepseek-v4.1-flash'])
 def test_chatanywhere_url_and_compatible_request(monkeypatch,model):
     import json
